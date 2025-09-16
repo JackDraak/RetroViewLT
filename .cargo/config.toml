@@ -1,0 +1,30 @@
+# Cargo configuration for RetroView optimizations
+
+[build]
+# Enable native CPU optimizations for maximum performance
+# This allows the compiler to use CPU-specific instructions
+rustflags = [
+    "-C", "target-cpu=native",
+    "-C", "target-feature=+crt-static",
+]
+
+# Release-specific optimizations
+[target.'cfg(target_os = "linux")']
+rustflags = [
+    "-C", "target-cpu=native",
+    "-C", "link-arg=-s",  # Strip debug symbols
+]
+
+[target.'cfg(target_os = "windows")']
+rustflags = [
+    "-C", "target-cpu=native",
+]
+
+[target.'cfg(target_os = "macos")']
+rustflags = [
+    "-C", "target-cpu=native",
+]
+
+# Environment variables for maximum performance
+[env]
+RUSTFLAGS = "-C target-cpu=native"

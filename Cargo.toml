@@ -1,0 +1,51 @@
+[package]
+name = "retroview"
+version = "1.0.0"
+edition = "2021"
+authors = ["RetroView Contributors"]
+description = "Lean, high-performance real-time audio visualizer with 60 FPS capability"
+license = "MIT"
+keywords = ["audio", "visualizer", "graphics", "realtime", "fft"]
+categories = ["multimedia::audio", "visualization", "graphics"]
+repository = "https://github.com/retroview/RetroViewLT"
+documentation = "https://docs.rs/retroview"
+readme = "README.md"
+
+[dependencies]
+# Core dependencies - essential for functionality
+rustfft = "6.1"     # FFT mathematical foundation
+minifb = "0.27"     # Fast pixel buffer rendering
+crossterm = "0.27"  # Cross-platform terminal control
+glam = "0.25"       # Vector mathematics
+
+# Optional dependencies for extended features
+cpal = { version = "0.15", optional = true }      # Hardware audio capture
+symphonia = { version = "0.5", optional = true } # Audio file support
+
+# Terminal utilities
+atty = "0.2"  # Terminal detection
+
+[features]
+default = ["demo"]
+demo = []                           # Demo audio generation
+file = ["symphonia"]               # File playback support
+device = ["cpal"]                  # Hardware audio capture
+full = ["demo", "file", "device"]  # Complete feature set
+
+[profile.release]
+opt-level = 3           # Maximum optimization
+lto = "fat"            # Aggressive link-time optimization
+codegen-units = 1       # Single compilation unit for better optimization
+panic = "abort"         # Smaller binary, faster runtime
+overflow-checks = false # Disable overflow checks for performance
+debug = false          # No debug info in release
+strip = true           # Strip symbols for smaller binary
+
+# CPU-specific optimizations (target-cpu=native for max performance)
+[profile.release.build-override]
+opt-level = 3
+
+# Development profile with optimizations for testing
+[profile.dev]
+opt-level = 1          # Some optimization for dev builds
+overflow-checks = true # Keep safety checks in dev

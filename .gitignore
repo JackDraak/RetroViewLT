@@ -1,0 +1,36 @@
+# Rust build artifacts
+/target/
+Cargo.lock
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+
+# Release artifacts (keep source, ignore built binaries)
+/release/retroview
+/release/*.tar.gz
+/release/*.zip
+
+# Backup files
+*.bak
+*.backup
+
+# Performance profiling
+*.prof
+perf.data*
+
+# Test outputs
+test_results/
+coverage/
