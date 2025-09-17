@@ -121,8 +121,6 @@ pub struct MiniAudioProcessor {
     bass_smooth: f32,
     mid_smooth: f32,
     high_smooth: f32,
-    // Enhanced frequency analysis
-    frequency_bins: Vec<f32>,
 }
 
 impl MiniAudioProcessor {
@@ -133,11 +131,6 @@ impl MiniAudioProcessor {
         // Generate Hann window for spectral leakage reduction
         let window: Vec<f32> = (0..fft_size)
             .map(|i| 0.5 * (1.0 - (2.0 * PI * i as f32 / (fft_size - 1) as f32).cos()))
-            .collect();
-
-        // Pre-calculate frequency bins for each FFT bin
-        let frequency_bins: Vec<f32> = (0..fft_size / 2)
-            .map(|i| i as f32 * sample_rate / fft_size as f32)
             .collect();
 
         Self {
@@ -153,7 +146,6 @@ impl MiniAudioProcessor {
             bass_smooth: 0.0,
             mid_smooth: 0.0,
             high_smooth: 0.0,
-            frequency_bins,
         }
     }
 
@@ -311,13 +303,6 @@ impl MiniAudioProcessor {
         }
     }
 
-    pub fn fft_size(&self) -> usize {
-        self.fft_size
-    }
-
-    pub fn sample_rate(&self) -> f32 {
-        self.sample_rate
-    }
 }
 
 /// Thread-safe audio data sharing
@@ -363,8 +348,8 @@ mod tests {
     #[test]
     fn test_audio_processor_creation() {
         let processor = MiniAudioProcessor::new(1024, 44100.0);
-        assert_eq!(processor.fft_size(), 1024);
-        assert_eq!(processor.sample_rate(), 44100.0);
+        assert_eq!(processor.fft_size, 1024);
+        assert_eq!(processor.sample_rate, 44100.0);
     }
 
     #[test]

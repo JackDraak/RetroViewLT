@@ -1,5 +1,4 @@
 use crate::audio::AudioFrame;
-use glam::Vec2;
 use minifb::{Key, Window, WindowOptions};
 use std::f32::consts::PI;
 
@@ -522,35 +521,31 @@ fn fast_hsv_to_rgb(h: f32, s: f32, v: f32) -> u32 {
     0xFF000000 | (r_int << 16) | (g_int << 8) | b_int
 }
 
-/// Convert HSV color to RGB and pack into u32 (kept for compatibility)
-fn hsv_to_rgb(h: f32, s: f32, v: f32) -> u32 {
-    fast_hsv_to_rgb(h, s, v)
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_hsv_to_rgb() {
+    fn test_fast_hsv_to_rgb() {
         // Test pure red
-        let red = hsv_to_rgb(0.0, 1.0, 1.0);
+        let red = fast_hsv_to_rgb(0.0, 1.0, 1.0);
         assert_eq!(red & 0xFF0000, 0xFF0000); // Red component should be max
 
         // Test pure green
-        let green = hsv_to_rgb(1.0/3.0, 1.0, 1.0);
+        let green = fast_hsv_to_rgb(1.0/3.0, 1.0, 1.0);
         assert_eq!((green & 0x00FF00) >> 8, 0xFF); // Green component should be max
 
         // Test pure blue
-        let blue = hsv_to_rgb(2.0/3.0, 1.0, 1.0);
+        let blue = fast_hsv_to_rgb(2.0/3.0, 1.0, 1.0);
         assert_eq!(blue & 0x0000FF, 0xFF); // Blue component should be max
 
         // Test white (no saturation)
-        let white = hsv_to_rgb(0.0, 0.0, 1.0);
+        let white = fast_hsv_to_rgb(0.0, 0.0, 1.0);
         assert_eq!(white, 0xFFFFFFFF);
 
         // Test black (no value)
-        let black = hsv_to_rgb(0.0, 1.0, 0.0);
+        let black = fast_hsv_to_rgb(0.0, 1.0, 0.0);
         assert_eq!(black, 0xFF000000);
     }
 }

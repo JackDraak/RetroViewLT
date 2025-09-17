@@ -20,15 +20,22 @@ glam = "0.25"       # Vector mathematics
 
 # Optional dependencies for extended features
 cpal = { version = "0.15", optional = true }      # Hardware audio capture
-symphonia = { version = "0.5", optional = true } # Audio file support
+symphonia = { version = "0.5", optional = true, features = ["mp3", "flac", "vorbis", "wav"] } # Audio file support
+
+# Symphonia codec and format support
+symphonia-bundle-mp3 = { version = "0.5", optional = true }
+symphonia-codec-vorbis = { version = "0.5", optional = true }
+symphonia-format-ogg = { version = "0.5", optional = true }
+symphonia-format-riff = { version = "0.5", optional = true }  # Replaces wav
+symphonia-bundle-flac = { version = "0.5", optional = true }
 
 # Terminal utilities
 atty = "0.2"  # Terminal detection
 
 [features]
-default = ["demo"]
+default = ["demo", "file"]
 demo = []                           # Demo audio generation
-file = ["symphonia"]               # File playback support
+file = ["symphonia", "symphonia-bundle-mp3", "symphonia-bundle-flac", "symphonia-codec-vorbis", "symphonia-format-ogg", "symphonia-format-riff"]               # File playback support
 device = ["cpal"]                  # Hardware audio capture
 full = ["demo", "file", "device"]  # Complete feature set
 

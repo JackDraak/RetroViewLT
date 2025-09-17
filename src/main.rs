@@ -3,13 +3,16 @@ mod console;
 mod demo;
 mod gpu;
 mod error;
+mod file_audio;
 
 use audio::{AudioDataSharing, MiniAudioProcessor};
 use console::ConsoleVisualizer;
 use demo::DemoAudioSource;
 use gpu::GpuVisualizer;
 use error::{RetroViewError, RetroViewResult, validate_config, graceful_shutdown};
+use file_audio::{AudioSource, AudioInput};
 use std::env;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use std::thread;
 
@@ -54,6 +57,14 @@ pub struct Config {
     pub verbose: bool,
     /// Enable performance monitoring and statistics collection
     pub performance_monitor: bool,
+    /// Audio file path for single file playback
+    pub audio_file: Option<PathBuf>,
+    /// Audio folder path for playlist playback
+    pub audio_folder: Option<PathBuf>,
+    /// Enable shuffle mode for playlist playback
+    pub shuffle: bool,
+    /// Enable repeat mode for playlist playback
+    pub repeat: bool,
 }
 
 /// Performance statistics structure for monitoring application performance.
@@ -102,6 +113,10 @@ impl Default for Config {
             gpu_mode: false,       // GPU mode disabled by default
             verbose: false,
             performance_monitor: false, // Performance monitoring disabled by default
+            audio_file: None,      // No file input by default
+            audio_folder: None,    // No folder input by default
+            shuffle: false,        // Shuffle disabled by default
+            repeat: false,         // Repeat disabled by default
         }
     }
 }
@@ -124,6 +139,10 @@ impl Config {
     /// - `--demo`: Enable demo mode (default)
     /// - `--verbose`: Enable verbose output
     /// - `--performance`: Enable performance monitoring
+    /// - `--file <PATH>`: Single audio file playback
+    /// - `--folder <PATH>`: Folder/playlist playback
+    /// - `--shuffle`: Enable shuffle mode for playlists
+    /// - `--repeat`: Enable repeat mode for playlists
     /// - `--help`: Show help message
     ///
     /// # Returns
@@ -146,7 +165,7 @@ impl Config {
                     if i + 1 < args.len() {
                         if let Ok(size) = args[i + 1].parse::<usize>() {
                             // Validate FFT size is power of 2 and in range
-                            if size.is_power_of_two() && size >= 512 && size <= 8192 {
+                            if size.is_power_of_two() && (512..=8192).contains(&size) {
                                 config.fft_size = size;
                             } else {
                                 eprintln!("Warning: Invalid FFT size {}. Using default {}.", size, config.fft_size);
@@ -223,6 +242,40 @@ impl Config {
                 "--performance" | "-p" => {
                     config.performance_monitor = true;
                 },
+                "--file" => {
+                    if i + 1 < args.len() {
+                        let file_path = PathBuf::from(&args[i + 1]);
+                        if file_path.exists() && file_path.is_file() {
+                            config.audio_file = Some(file_path);
+                            config.demo_mode = false; // Disable demo when file is specified
+                        } else {
+                            eprintln!("Error: Audio file not found: {}", args[i + 1]);
+                            print_help();
+                            std::process::exit(1);
+                        }
+                        i += 1;
+                    }
+                },
+                "--folder" => {
+                    if i + 1 < args.len() {
+                        let folder_path = PathBuf::from(&args[i + 1]);
+                        if folder_path.exists() && folder_path.is_dir() {
+                            config.audio_folder = Some(folder_path);
+                            config.demo_mode = false; // Disable demo when folder is specified
+                        } else {
+                            eprintln!("Error: Audio folder not found: {}", args[i + 1]);
+                            print_help();
+                            std::process::exit(1);
+                        }
+                        i += 1;
+                    }
+                },
+                "--shuffle" => {
+                    config.shuffle = true;
+                },
+                "--repeat" => {
+                    config.repeat = true;
+                },
                 "--help" | "-h" => {
                     print_help();
                     std::process::exit(0);
@@ -262,13 +315,20 @@ fn print_help() {
     println!("    --mode <MODE>         Visualization mode: console, gpu [default: console]");
     println!("    --verbose, -v         Enable verbose output");
     println!("    --performance, -p     Enable performance monitoring");
+    println!("    --file <PATH>         Play single audio file");
+    println!("    --folder <PATH>       Play audio files from folder");
+    println!("    --shuffle             Enable shuffle mode for playlists");
+    println!("    --repeat              Enable repeat mode for playlists");
     println!("    --help, -h            Print this help message");
     println!();
     println!("EXAMPLES:");
-    println!("    retroview                    # Run with default settings");
-    println!("    retroview --fft-size 2048    # Use larger FFT window for better frequency resolution");
-    println!("    retroview --fps 30 -v       # Run at 30 FPS with verbose output");
-    println!("    retroview --mode gpu         # Run with GPU kaleidoscope visualization");
+    println!("    retroview                               # Run with default settings (demo mode)");
+    println!("    retroview --file song.mp3              # Play single audio file");
+    println!("    retroview --folder ~/Music --shuffle   # Play folder with shuffle");
+    println!("    retroview --folder ~/Music --repeat    # Play folder with repeat");
+    println!("    retroview --fft-size 2048               # Use larger FFT window for better frequency resolution");
+    println!("    retroview --fps 30 -v                  # Run at 30 FPS with verbose output");
+    println!("    retroview --mode gpu                    # Run with GPU kaleidoscope visualization");
 }
 
 /// Print performance statistics
@@ -318,27 +378,67 @@ fn print_performance_stats(stats: &PerformanceStats, target_fps: u32) {
 /// Audio processing thread
 fn audio_thread(config: Config, audio_data: AudioDataSharing) {
     let mut processor = MiniAudioProcessor::new(config.fft_size, config.sample_rate);
-    let mut demo_source = DemoAudioSource::new(config.sample_rate, config.buffer_size);
+
+    // Create audio source based on configuration
+    let mut audio_source = match create_audio_source(&config) {
+        Ok(source) => source,
+        Err(e) => {
+            eprintln!("Failed to create audio source: {}", e);
+            // Signal main thread to stop
+            audio_data.stop();
+            return;
+        }
+    };
 
     if config.verbose {
         println!("Audio thread started");
         println!("  FFT size: {}", config.fft_size);
         println!("  Sample rate: {} Hz", config.sample_rate);
         println!("  Buffer size: {}", config.buffer_size);
+        match &audio_source {
+            AudioSource::Demo(_) => println!("  Mode: Demo audio generation"),
+            #[cfg(feature = "file")]
+            AudioSource::File(_) => println!("  Mode: Single file playback"),
+            #[cfg(feature = "file")]
+            AudioSource::Folder(playlist) => {
+                println!("  Mode: Folder playback ({} tracks)", playlist.playlist_len());
+                if let Some(track) = playlist.current_track() {
+                    println!("  Current track: {}", track.display());
+                }
+            },
+        }
     }
+
+    let mut sample_buffer = vec![0.0; config.buffer_size];
 
     while audio_data.is_running() {
         let start_time = Instant::now();
 
-        // Generate demo audio samples
-        let samples = demo_source.next_buffer();
-        let current_time = demo_source.get_time();
+        // Get audio samples from current source
+        match audio_source.get_samples(&mut sample_buffer) {
+            Ok(samples_read) => {
+                if samples_read > 0 {
+                    let current_time = audio_source.get_time();
 
-        // Process samples through FFT
-        let audio_frame = processor.process_samples(&samples, current_time);
+                    // Process samples through FFT (only use filled portion)
+                    let audio_frame = processor.process_samples(&sample_buffer[..samples_read], current_time);
 
-        // Update shared audio data
-        audio_data.update_frame(audio_frame);
+                    // Update shared audio data
+                    audio_data.update_frame(audio_frame);
+                } else if audio_source.is_finished() {
+                    if config.verbose {
+                        println!("Audio source finished");
+                    }
+                    break;
+                }
+            },
+            Err(e) => {
+                if config.verbose {
+                    eprintln!("Audio source error: {}", e);
+                }
+                // Continue running, might be temporary error
+            }
+        }
 
         // Calculate processing time
         let processing_time = start_time.elapsed();
@@ -359,6 +459,49 @@ fn audio_thread(config: Config, audio_data: AudioDataSharing) {
     if config.verbose {
         println!("Audio thread stopped");
     }
+}
+
+/// Create audio source based on configuration with graceful fallback
+fn create_audio_source(config: &Config) -> RetroViewResult<AudioSource> {
+    #[cfg(feature = "file")]
+    {
+        if let Some(ref file_path) = config.audio_file {
+            if config.verbose {
+                println!("Loading audio file: {}", file_path.display());
+            }
+            match file_audio::FilePlayer::new(file_path, config.verbose) {
+                Ok(file_player) => return Ok(AudioSource::File(file_player)),
+                Err(e) => {
+                    eprintln!("Warning: Failed to load audio file {:?}: {}", file_path, e);
+                    eprintln!("Falling back to demo mode");
+                }
+            }
+        }
+
+        if let Some(ref folder_path) = config.audio_folder {
+            if config.verbose {
+                println!("Scanning audio folder: {}", folder_path.display());
+            }
+            match file_audio::PlaylistPlayer::from_folder(
+                folder_path,
+                config.shuffle,
+                config.repeat
+            ) {
+                Ok(playlist_player) => return Ok(AudioSource::Folder(playlist_player)),
+                Err(e) => {
+                    eprintln!("Warning: Failed to scan audio folder {:?}: {}", folder_path, e);
+                    eprintln!("Falling back to demo mode");
+                }
+            }
+        }
+    }
+
+    // Default to demo mode (also serves as fallback when file operations fail)
+    if config.verbose {
+        println!("Using demo mode for audio generation");
+    }
+    let demo_source = DemoAudioSource::new(config.sample_rate, config.buffer_size);
+    Ok(AudioSource::Demo(demo_source))
 }
 
 /// Main event loop with performance monitoring
@@ -409,11 +552,8 @@ fn main_loop(config: Config, audio_data: AudioDataSharing) -> Result<(), Box<dyn
                                 println!("Falling back to non-console mode");
                             }
                             console_visualizer = None; // Disable console mode
-                        } else {
-                            if config.verbose {
-                                eprintln!("Console render error: {}", e);
-                            }
-                            // Continue anyway, might be temporary
+                        } else if config.verbose {
+                            eprintln!("Console render error: {}", e);
                         }
                     }
                 }
@@ -438,8 +578,8 @@ fn main_loop(config: Config, audio_data: AudioDataSharing) -> Result<(), Box<dyn
             }
 
             // For non-visual mode, just print basic info periodically
-            if console_visualizer.is_none() && gpu_visualizer.is_none() {
-                if config.verbose && frame_count % (config.target_fps * 2) == 0 {
+            if console_visualizer.is_none() && gpu_visualizer.is_none()
+                && config.verbose && frame_count % (config.target_fps * 2) == 0 {
                     println!(
                         "Frame {}: time={:.2}s, bass={:.3}, mid={:.3}, high={:.3}",
                         frame_count,
@@ -449,7 +589,6 @@ fn main_loop(config: Config, audio_data: AudioDataSharing) -> Result<(), Box<dyn
                         audio_frame.high
                     );
                 }
-            }
 
             // Track rendering performance
             if config.performance_monitor {
@@ -491,6 +630,14 @@ fn main_loop(config: Config, audio_data: AudioDataSharing) -> Result<(), Box<dyn
         let demo_duration = if config.gpu_mode { 60 } else if config.console_mode { 30 } else { 10 };
         if config.demo_mode && start_time.elapsed() > Duration::from_secs(demo_duration) {
             println!("Demo completed after {} seconds", demo_duration);
+            break;
+        }
+
+        // Exit if audio file/folder finished playing (non-demo mode)
+        if !config.demo_mode && !audio_data.is_running() {
+            if config.verbose {
+                println!("Audio source finished, exiting");
+            }
             break;
         }
 

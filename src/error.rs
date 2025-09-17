@@ -3,19 +3,12 @@ use std::fmt;
 
 /// Main error type for RetroView operations
 #[derive(Debug)]
+#[allow(clippy::enum_variant_names)] // Error suffix is meaningful and consistent
 pub enum RetroViewError {
     /// Audio processing related errors
     AudioError(String),
-    /// Graphics/rendering related errors
-    GraphicsError(String),
     /// Configuration or CLI argument errors
     ConfigError(String),
-    /// FFT processing errors
-    FftError(String),
-    /// Window/UI related errors
-    WindowError(String),
-    /// Thread communication errors
-    ThreadError(String),
     /// I/O related errors
     IoError(std::io::Error),
     /// Generic errors with custom message
@@ -26,11 +19,7 @@ impl fmt::Display for RetroViewError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RetroViewError::AudioError(msg) => write!(f, "Audio Error: {}", msg),
-            RetroViewError::GraphicsError(msg) => write!(f, "Graphics Error: {}", msg),
             RetroViewError::ConfigError(msg) => write!(f, "Configuration Error: {}", msg),
-            RetroViewError::FftError(msg) => write!(f, "FFT Processing Error: {}", msg),
-            RetroViewError::WindowError(msg) => write!(f, "Window Error: {}", msg),
-            RetroViewError::ThreadError(msg) => write!(f, "Thread Error: {}", msg),
             RetroViewError::IoError(err) => write!(f, "I/O Error: {}", err),
             RetroViewError::GenericError(msg) => write!(f, "Error: {}", msg),
         }
@@ -70,7 +59,7 @@ pub fn validate_config(fft_size: usize, sample_rate: f32, fps: u32) -> RetroView
         ));
     }
 
-    if fft_size < 512 || fft_size > 8192 {
+    if !(512..=8192).contains(&fft_size) {
         return Err(RetroViewError::ConfigError(
             format!("FFT size must be between 512 and 8192, got: {}", fft_size)
         ));
@@ -103,9 +92,6 @@ pub fn graceful_shutdown(error: Option<RetroViewError>, verbose: bool) {
             RetroViewError::AudioError(_) => {
                 eprintln!("Try running in demo mode with: retroview --demo");
             },
-            RetroViewError::GraphicsError(_) => {
-                eprintln!("Try console mode with: retroview --console");
-            },
             RetroViewError::ConfigError(_) => {
                 eprintln!("Check your command line arguments and try again.");
                 eprintln!("Use --help for available options.");
@@ -123,10 +109,10 @@ pub fn graceful_shutdown(error: Option<RetroViewError>, verbose: bool) {
 #[macro_export]
 macro_rules! retro_error {
     ($error_type:ident, $msg:expr) => {
-        crate::error::RetroViewError::$error_type($msg.to_string())
+        $crate::error::RetroViewError::$error_type($msg.to_string())
     };
     ($error_type:ident, $fmt:expr, $($arg:tt)*) => {
-        crate::error::RetroViewError::$error_type(format!($fmt, $($arg)*))
+        $crate::error::RetroViewError::$error_type(format!($fmt, $($arg)*))
     };
 }
 
@@ -136,7 +122,7 @@ macro_rules! try_retro {
     ($expr:expr, $error_type:ident, $context:expr) => {
         match $expr {
             Ok(val) => val,
-            Err(err) => return Err(crate::error::RetroViewError::$error_type(
+            Err(err) => return Err($crate::error::RetroViewError::$error_type(
                 format!("{}: {}", $context, err)
             )),
         }

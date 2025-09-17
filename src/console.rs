@@ -353,15 +353,6 @@ impl ConsoleVisualizer {
         Color::Rgb { r, g, b }
     }
 
-    /// Get current visualization mode
-    pub fn mode(&self) -> VisualizationMode {
-        self.mode
-    }
-
-    /// Set visualization mode
-    pub fn set_mode(&mut self, mode: VisualizationMode) {
-        self.mode = mode;
-    }
 }
 
 impl Drop for ConsoleVisualizer {
